@@ -1,0 +1,7 @@
+{
+  "type": "resnet18",
+  "input": 128,
+  "weight": "动物ResNet.pt",
+  "test_acc": 93.11,
+  "locked": true
+}
