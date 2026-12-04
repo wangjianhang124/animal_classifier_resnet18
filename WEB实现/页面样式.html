@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>动物识别</title>
+<style>
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f2f5f9;
+    font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+    color: #333;
+  }
+
+  .card {
+    width: 100%;
+    max-width: 420px;
+    background: #fff;
+    padding: 28px;
+    border-radius: 16px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, .08);
+  }
+
+  h2 {
+    margin: 0 0 20px;
+    font-size: 20px;
+    text-align: center;
+  }
+
+  /* 拖拽 / 点击区域 —— 预览图就放在这里 */
+  #dropArea {
+    position: relative;
+    border: 2px dashed #c3ccd8;
+    border-radius: 12px;
+    padding: 28px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: .25s;
+    background: #fafbfd;
+    min-height: 180px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #dropArea:hover,
+  #dropArea.dragover {
+    border-color: #4a90e2;
+    background: #eef5ff;
+  }
+  #dropArea.has-image { padding: 8px; }
+
+  #placeholder .icon { font-size: 34px; line-height: 1; }
+  #placeholder p     { margin: 10px 0 0; font-size: 14px; color: #6b7785; }
+  #placeholder .tip  { font-size: 12px; color: #9aa5b1; margin-top: 6px; }
+
+  #preview {
+    display: block;
+    max-width: 100%;
+    max-height: 240px;
+    border-radius: 8px;
+    object-fit: contain;
+  }
+
+  .progress {
+    height: 8px;
+    background: #e8edf3;
+    border-radius: 99px;
+    overflow: hidden;
+    margin-top: 16px;
+  }
+  .progress-bar {
+    height: 100%;
+    width: 0;
+    background: linear-gradient(90deg, #4a90e2, #67c2ff);
+    border-radius: 99px;
+    transition: width .2s;
+  }
+
+  #uploadBtn {
+    width: 100%;
+    margin-top: 18px;
+    padding: 12px;
+    font-size: 15px;
+    color: #fff;
+    background: #4a90e2;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: .2s;
+  }
+  #uploadBtn:hover:not(:disabled) { background: #3a7bc8; }
+  #uploadBtn:disabled {
+    background: #c3ccd8;
+    cursor: not-allowed;
+  }
+
+  #status {
+    margin-top: 12px;
+    font-size: 13px;
+    text-align: center;
+    min-height: 18px;
+  }
+  #status.error   { color: #e74c3c; }
+  #status.success { color: #27ae60; }
+
+  #result {
+    margin-top: 16px;
+    padding: 14px;
+    background: #eef9f1;
+    border: 1px solid #b7e4c7;
+    border-radius: 10px;
+    text-align: center;
+  }
+  #result .hint     { font-size: 12px; color: #6b7785; }
+  #result .label    { font-size: 22px; font-weight: 600; color: #1e7e44; margin-top: 4px; }
+  #result .confidence { font-size: 13px; color: #6b7785; margin-top: 4px; }
+
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h2>动物识别</h2>
+
+  <!-- 点击或拖拽区域：预览图直接显示在这里 -->
+  <div id="dropArea">
+    <div id="placeholder">
+      <div class="icon">🐾</div>
+      <p>上传动物照片，识别是什么动物</p>
+      <div class="tip">支持 jpg / png / gif / webp，不超过 10MB</div>
+    </div>
+    <img id="preview" alt="预览" hidden>
+  </div>
+
+  <!-- 隐藏的文件选择框 -->
+  <input type="file" id="fileInput" accept="image/*" hidden>
+
+  <!-- 进度条 -->
+  <div class="progress" id="progressWrap" hidden>
+    <div class="progress-bar" id="progressBar"></div>
+  </div>
+
+  <button id="uploadBtn" disabled>开始识别</button>
+  <div id="status"></div>
+
+  <!-- 识别结果 -->
+  <div id="result" hidden>
+    <div class="hint">识别结果</div>
+    <div class="label" id="resultLabel"></div>
+    <div class="confidence" id="resultConfidence"></div>
+  </div>
+</div>
+
+<script>
+  const dropArea     = document.getElementById('dropArea');
+  const placeholder  = document.getElementById('placeholder');
+  const preview      = document.getElementById('preview');
+  const fileInput    = document.getElementById('fileInput');
+  const uploadBtn    = document.getElementById('uploadBtn');
+  const progressWrap = document.getElementById('progressWrap');
+  const progressBar  = document.getElementById('progressBar');
+  const statusEl     = document.getElementById('status');
+  const resultEl     = document.getElementById('result');
+  const resultLabel  = document.getElementById('resultLabel');
+  const resultConf   = document.getElementById('resultConfidence');
+
+  const MAX_SIZE   = 10 * 1024 * 1024;                       // 10MB
+  const UPLOAD_URL = 'http://127.0.0.1:5000/api/upload';    // 后端接口
+
+  let currentFile = null;
+
+  /* ---------- 工具函数 ---------- */
+  function setStatus(msg, type = '') {
+    statusEl.textContent = msg;
+    statusEl.className = type;
+  }
+
+  function clearPreview() {
+    preview.hidden = true;
+    preview.removeAttribute('src');
+    placeholder.hidden = false;
+    dropArea.classList.remove('has-image');
+  }
+
+  function showPreview(url) {
+    preview.src = url;
+    preview.hidden = false;
+    placeholder.hidden = true;
+    dropArea.classList.add('has-image');
+  }
+
+  /* ---------- 点击选择 ---------- */
+  dropArea.addEventListener('click', () => fileInput.click());
+
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files.length) handleFile(fileInput.files[0]);
+  });
+
+  /* ---------- 拖拽 ---------- */
+  ['dragenter', 'dragover'].forEach(evt =>
+    dropArea.addEventListener(evt, e => {
+      e.preventDefault();
+      dropArea.classList.add('dragover');
+    })
+  );
+
+  ['dragleave', 'drop'].forEach(evt =>
+    dropArea.addEventListener(evt, e => {
+      e.preventDefault();
+      dropArea.classList.remove('dragover');
+    })
+  );
+
+  dropArea.addEventListener('drop', e => {
+    const files = e.dataTransfer.files;
+    if (files.length) handleFile(files[0]);
+  });
+
+  /* ---------- 处理选中的文件 ---------- */
+  function handleFile(file) {
+    resultEl.hidden = true;
+    setStatus('');
+
+    if (!file.type.startsWith('image/')) {
+      setStatus('只能上传图片文件哦～', 'error');
+      return;
+    }
+    if (file.size > MAX_SIZE) {
+      setStatus('图片不能超过 10MB', 'error');
+      return;
+    }
+
+    currentFile = file;
+
+    const reader = new FileReader();
+    reader.onload = e => showPreview(e.target.result);
+    reader.readAsDataURL(file);
+
+    progressWrap.hidden = true;
+    progressBar.style.width = '0%';
+    uploadBtn.disabled = false;
+  }
+
+  /* ---------- 上传并获取识别结果 ---------- */
+  uploadBtn.addEventListener('click', () => {
+    if (!currentFile) return;
+
+    const formData = new FormData();
+    formData.append('file', currentFile);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', UPLOAD_URL);
+
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) {
+        const pct = Math.round(e.loaded / e.total * 100);
+        progressBar.style.width = pct + '%';
+        setStatus(`上传中… ${pct}%`);
+      }
+    };
+
+    xhr.onload = () => {
+      uploadBtn.disabled = false;
+
+      if (xhr.status < 200 || xhr.status >= 300) {
+        setStatus(`上传失败（HTTP ${xhr.status}）`, 'error');
+        return;
+      }
+
+      let json;
+      try {
+        json = JSON.parse(xhr.responseText);
+      } catch (err) {
+        setStatus('解析响应失败：' + err.message, 'error');
+        return;
+      }
+
+      if (json.code === 0 && json.data && json.data.label) {
+        progressBar.style.width = '100%';
+        setStatus('识别完成 ✅', 'success');
+        // 中文名 + 原始类别名
+        resultLabel.textContent = json.data.cn_name === json.data.label
+          ? json.data.label
+          : `${json.data.cn_name}（${json.data.label}）`;
+        resultConf.textContent = json.data.confidence ? `置信度 ${json.data.confidence}%` : '';
+        resultEl.hidden = false;
+      } else {
+        setStatus(json.msg || '识别失败', 'error');
+      }
+    };
+
+    xhr.onerror = () => {
+      uploadBtn.disabled = false;
+      setStatus('网络异常，上传失败', 'error');
+    };
+
+    progressWrap.hidden = false;
+    progressBar.style.width = '0%';
+    uploadBtn.disabled = true;
+    setStatus('准备上传…');
+
+    xhr.send(formData);
+  });
+</script>
+</body>
+</html>
