@@ -1,0 +1,32 @@
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# 模型权重（体积大，不入库，可用 模型训练.py 复现）
+*.pt
+*.pth
+*.onnx
+
+# 数据集（约 2.3 万张，勿提交）
+动物识别/animals/
+raw-img/
+data/
+
+# 打包与文档
+*.zip
+*.pptx
+*.docx
+
+# IDE
+.idea/
+.vscode/
+
+# 系统
+.DS_Store
+Thumbs.db
